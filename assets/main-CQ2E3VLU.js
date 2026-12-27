@@ -1,4 +1,4 @@
-import"./style-CaMnIcPa.js";import{t as e}from"./three-bg-CyEDL8FU.js";document.querySelector(`#app`).innerHTML=`
+import"./style-CyE4YJIK.js";import{t as e}from"./three-bg-iU5EmyGk.js";document.querySelector(`#app`).innerHTML=`
   <nav class="navbar">
     <div class="container nav-container">
       <div class="nav-header">
