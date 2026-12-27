@@ -1,10 +1,13 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 
-export const initThreeJS = () => {
+// campus: show the FTKPM / UMPSA Pekan hologram once the page scrolls past the hero
+export const initThreeJS = ({ campus: withCampus = false } = {}) => {
   const container = document.getElementById('canvas-container');
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color('#0A0A0A'); // Background color from theme
+  const backgroundColor = new THREE.Color('#0A0A0A');
+  scene.background = backgroundColor; // Background color from theme
   scene.fog = new THREE.FogExp2(0x0A0A0A, 0.015);
 
   const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
@@ -64,7 +67,7 @@ export const initThreeJS = () => {
   });
 
   // Loaders
-  const gltfLoader = new GLTFLoader();
+  const gltfLoader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 
   let robotArm;
 
@@ -164,19 +167,77 @@ export const initThreeJS = () => {
 
     // Base opacities so the whole robot can be faded in and out
     const fadeMaterials = [mat, sensorMaterial, beamMat].map(m => ({ m, base: m.opacity }));
-    ugvGroup.userData = { body, sensor, wheels, fadeMaterials };
+    ugvGroup.userData = { body, sensor, wheels, chassis, beam, fadeMaterials, isTimeline };
 
     return ugvGroup;
   };
 
   // Roll the wheels by the distance actually travelled, so they never skid
   const rollWheels = (robot, distance) => {
-    robot.userData.wheels.forEach(w => { w.rotation.x += distance / WHEEL_RADIUS; });
+    const { tuahWheels, tuahRadius } = robot.userData;
+    if (tuahWheels) tuahWheels.forEach(w => { w.rotation.z -= distance / tuahRadius; });
+    else robot.userData.wheels.forEach(w => { w.rotation.x += distance / WHEEL_RADIUS; });
   };
 
   const setRobotOpacity = (robot, fade) => {
     robot.userData.fadeMaterials.forEach(({ m, base }) => { m.opacity = base * fade; });
     robot.visible = fade > 0.01;
+  };
+
+  // Swap the placeholder box for the real TUAH model once it has loaded.
+  // TUAH faces +X (1 unit = 1 m); the robots here face +Z.
+  const TUAH_LENGTH = 7.5;
+  const TUAH_WHEELS = ['FL', 'FR', 'RL', 'RR'];
+  const fitTuah = (robot, source) => {
+    const data = robot.userData;
+    const tuah = source.clone(true);
+    const box = new THREE.Box3().setFromObject(tuah);
+    const k = TUAH_LENGTH / (box.max.x - box.min.x);
+    const holder = new THREE.Group();
+    holder.rotation.y = -Math.PI / 2;
+    holder.scale.setScalar(k);
+    holder.add(tuah);
+
+    const cache = new Map();
+    const edgeMat = new THREE.LineBasicMaterial({
+      color: 0x00a2a2, transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false
+    });
+    // Invisible hull that still writes depth, so far-side lines stay hidden
+    const hullMat = new THREE.MeshBasicMaterial({
+      colorWrite: false, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1
+    });
+    const meshes = [];
+    tuah.traverse(o => { if (o.isMesh) meshes.push(o); });
+    meshes.forEach(o => {
+      if (data.isTimeline) {
+        if (!cache.has(o.material)) {
+          const m = o.material.clone();
+          m.transparent = true;
+          m.metalness = 0; // no environment map here, so metal would go black
+          m.emissive?.set(0x00a2a2); // site turquoise, so it reads against the dark page
+          m.emissiveIntensity = 0.45;
+          cache.set(o.material, m);
+        }
+        o.material = cache.get(o.material);
+        o.add(new THREE.LineSegments(new THREE.EdgesGeometry(o.geometry, 35), edgeMat));
+      } else {
+        // Hologram: crisp outlines only, a full wireframe is too dense
+        o.add(new THREE.LineSegments(new THREE.EdgesGeometry(o.geometry, 35), edgeMat));
+        o.material = hullMat;
+      }
+    });
+    const mats = data.isTimeline ? [...cache.values(), edgeMat] : [edgeMat];
+    data.fadeMaterials.push(...mats.map(m => ({ m, base: m.opacity })));
+
+    data.chassis.visible = false;
+    data.wheels.forEach(w => { w.visible = false; });
+    data.sensor.material.visible = false; // keep the sweeping beam, hide the cylinder
+    const lidar = new THREE.Vector3(box.max.x * 0.85, box.max.y * 0.45, 0).multiplyScalar(k);
+    data.sensor.position.set(0, lidar.y, lidar.x);
+    data.tuahWheels = TUAH_WHEELS.map(n => tuah.getObjectByName(`Wheel_${n}_spin`)).filter(Boolean);
+    data.tuahSteer = ['FL', 'FR'].map(n => tuah.getObjectByName(`Wheel_${n}_steer`)).filter(Boolean);
+    data.tuahRadius = 0.32 * k;
+    robot.add(holder);
   };
 
   // Shortest signed difference between two angles
@@ -550,6 +611,46 @@ export const initThreeJS = () => {
   pulseRing.position.y = 0.1;
   timelineUgv.add(pulseRing);
 
+  // Campus hologram: loaded separately, drawn first, with this scene laid over it
+  let campus = null;
+  let tuahModel = null;
+  if (withCampus) {
+    import('./campus-hologram.js').then(({ createCampusHologram }) => {
+      campus = createCampusHologram(renderer, { reduceMotion });
+      if (tuahModel) campus.setTuah(tuahModel);
+      document.body.classList.add('has-campus');
+      const credit = document.createElement('p');
+      credit.className = 'map-credit';
+      credit.innerHTML = 'Campus map data &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a>';
+      [...document.querySelectorAll('footer')].pop()?.appendChild(credit);
+    }).catch(() => { /* background only: the page works without it */ });
+  }
+
+  // Fade the hero scene (robot arm, city, route) out while the campus fades in
+  const heroOpacity = new WeakMap();
+  let lastHeroFade = 1;
+  const fadeHero = (k) => {
+    if (k === 1 && lastHeroFade === 1) return;
+    lastHeroFade = k;
+    [robotArm, cityGroup, routeGroup, ugv, hitPoints, trajectory.mesh, markers.mesh].forEach(root => {
+      if (!root) return;
+      root.visible = k > 0.01;
+      root.traverse(o => {
+        const m = o.material;
+        if (!m) return;
+        if (!heroOpacity.has(m)) heroOpacity.set(m, m.opacity);
+        m.opacity = heroOpacity.get(m) * k;
+      });
+    });
+  };
+
+  gltfLoader.load('/tuah.glb', (gltf) => {
+    fitTuah(ugv, gltf.scene);
+    fitTuah(timelineUgv, gltf.scene);
+    campus?.setTuah(gltf.scene);
+    tuahModel = gltf.scene;
+  });
+
   const timelineState = { fade: 0, screenY: null, pageY: null, parkedItem: null, pulse: 0 };
 
   // Pixel position on screen -> point in camera space at the timeline depth
@@ -705,6 +806,7 @@ export const initThreeJS = () => {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
+    campus?.resize();
     buildRoute(); // Refit the route when the screen size or orientation changes
   });
 
@@ -761,12 +863,14 @@ export const initThreeJS = () => {
     body.rotation.z = ugvState.roll;
     body.position.y = Math.sin(time * 9) * 0.04 * motionScale;
     rollWheels(ugv, step / robotScale);
+    const steer = THREE.MathUtils.clamp(yawRate * 0.5, -0.5, 0.5);
+    ugv.userData.tuahSteer?.forEach(s => { s.rotation.y += (steer - s.rotation.y) * Math.min(1, delta * 6); });
 
     // Spin LiDAR and paint hits onto the city
     const sweepStep = LIDAR_SPIN * motionDelta;
     sensor.rotation.y += sweepStep;
     ugv.updateMatrixWorld(true);
-    if (motionScale) scanLidar(sensor, sweepStep);
+    if (motionScale && ugv.visible) scanLidar(sensor, sweepStep);
     updateLidarHits(delta);
 
     updatePlanningOverlay(time);
@@ -813,6 +917,19 @@ export const initThreeJS = () => {
     lineGeometry.attributes.position.needsUpdate = true;
     lineGeometry.setDrawRange(0, lineCount * 2);
 
+    const campusFade = campus ? campus.update(scrollY, delta, time) : 0;
+    fadeHero(1 - campusFade);
+    if (campusFade > 0) {
+      renderer.autoClear = true;
+      renderer.setClearColor(0x0a0a0a, 1);
+      campus.render();
+      scene.background = null;
+      renderer.autoClear = false;
+      renderer.clearDepth();
+    } else {
+      scene.background = backgroundColor;
+      renderer.autoClear = true;
+    }
     renderer.render(scene, camera);
   };
 

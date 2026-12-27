@@ -335,7 +335,7 @@ if(dropdownContainer) dropdownContainer.innerHTML = dropdownHTML;
 // Three.js Background Implementation (Robotic Arm & Drone)
 import { initThreeJS } from './three-bg.js';
 
-initThreeJS();
+initThreeJS({ campus: true });
 
 // Animate Impact Items on scroll
 function animateValue(obj, start, end, duration, prefix = '', suffix = '', finalText = null) {

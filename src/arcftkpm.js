@@ -3,7 +3,7 @@ import { arcNewsCategories, arcNewsItems } from './data/arcNewsData.js';
 import { crewAvatar } from './crewAvatars.js';
 
 // Initialize the 3D Holographic Background
-initThreeJS();
+initThreeJS({ campus: true });
 
 // Populate ARC FTKPM Researchers
 const arcMembers = [

@@ -1136,3 +1136,23 @@ footer {
     justify-content: center;
   }
 }
+
+/* Campus hologram: let it show between the cards instead of blurring it away */
+body.has-campus section:not(.hero) {
+  backdrop-filter: none !important;
+}
+
+.map-credit {
+  margin: 0.5rem 0 0;
+  text-align: center;
+  font-size: 0.75rem;
+  color: var(--color-text-muted);
+}
+
+.map-credit a {
+  color: inherit;
+}
+
+body.has-campus section:not(.hero) :is(h3, p, li) {
+  text-shadow: 0 0 6px #0a0a0a, 0 0 14px #0a0a0a;
+}
