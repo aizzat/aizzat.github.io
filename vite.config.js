@@ -3,6 +3,9 @@ import { resolve } from 'path';
 
 export default defineConfig({
   build: {
+    // Keep CSS unminified: newer Vite's minifier drops `backdrop-filter` (keeps only
+    // the -webkit- version), which removes the blur effects in Chrome.
+    cssMinify: false,
     rollupOptions: {
       input: {
         main: resolve(import.meta.dirname, 'index.html'),

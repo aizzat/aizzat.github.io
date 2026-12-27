@@ -11,7 +11,7 @@
   },
   "devDependencies": {
     "gh-pages": "^6.3.0",
-    "vite": "^8.2.0"
+    "vite": "^8.4.6"
   },
   "dependencies": {
     "page-flip": "^2.0.7",
