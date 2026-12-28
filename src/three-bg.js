@@ -615,15 +615,19 @@ export const initThreeJS = ({ campus: withCampus = false } = {}) => {
   let campus = null;
   let tuahModel = null;
   if (withCampus) {
+    // Open space after the hero, where Block D is seen without cards over it
+    const showcase = document.createElement('div');
+    showcase.className = 'campus-showcase';
+    document.querySelector('.hero')?.after(showcase);
     import('./campus-hologram.js').then(({ createCampusHologram }) => {
-      campus = createCampusHologram(renderer, { reduceMotion });
+      campus = createCampusHologram(renderer, { reduceMotion, showcase });
       if (tuahModel) campus.setTuah(tuahModel);
       document.body.classList.add('has-campus');
       const credit = document.createElement('p');
       credit.className = 'map-credit';
       credit.innerHTML = 'Campus map data &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a>';
       [...document.querySelectorAll('footer')].pop()?.appendChild(credit);
-    }).catch(() => { /* background only: the page works without it */ });
+    }).catch(() => { showcase.remove(); /* background only: the page works without it */ });
   }
 
   // Fade the hero scene (robot arm, city, route) out while the campus fades in

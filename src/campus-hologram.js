@@ -8,15 +8,19 @@ import map from './data/campusMap.json';
 const TEAL = new THREE.Color(0x00a2a2);
 const CYAN = new THREE.Color(0x35f0f0);
 const BLUE = new THREE.Color(0x2f6fd0);
-const TUAH_SCALE = 3.2; // larger than life, so it can be seen from above
-const TUAH_SPEED = 13; // metres per second
+const RED = new THREE.Color(0xff2a40);
+const SIGN = ['FAKULTI', 'TEKNOLOGI', 'KEJURUTERAAN', 'PEMBUATAN &', 'MEKATRONIK'];
+// Close to Block D TUAH is near life size and slow; from above it is enlarged and faster
+const TUAH_SCALE = [1.5, 3.2];
+const TUAH_SPEED = [5, 13]; // metres per second
 const WHEEL_RADIUS = 0.32;
 
 // Scroll progress (0 = just after the hero, 1 = page end) -> camera position and target
 const SHOTS = [
-  { at: 0, pos: [150, 48, 165], look: [20, 0, 10] },
-  { at: 0.22, pos: [-40, 105, 235], look: [0, 0, -5] },
-  { at: 0.5, pos: [-120, 330, 430], look: [-60, 0, -90] },
+  { at: 0, pos: [94, 5, 29], look: [64, 6.6, 20.5] }, // Block D and its red wall
+  { at: 0.1, pos: [142, 46, 104], look: [50, 4, 18] },
+  { at: 0.3, pos: [120, 120, 215], look: [5, 0, -5] },
+  { at: 0.55, pos: [-60, 330, 430], look: [-60, 0, -90] },
   { at: 0.8, pos: [-300, 820, 620], look: [-300, 0, -380] },
   { at: 1, pos: [-340, 1250, 560], look: [-340, 0, -430] }
 ];
@@ -50,7 +54,39 @@ const lineShader = {
     }`
 };
 
-export const createCampusHologram = (renderer, { reduceMotion = false } = {}) => {
+// The red wall texture. Lettering is measured and shrunk to fit, so no word can be cut off
+const drawSign = (canvas) => {
+  const w = canvas.width = 1024, h = canvas.height = 1300;
+  const g = canvas.getContext('2d');
+  const wall = g.createLinearGradient(0, 0, 0, h);
+  wall.addColorStop(0, 'rgba(214, 18, 42, 1)');
+  wall.addColorStop(0.65, 'rgba(180, 12, 34, 0.98)');
+  wall.addColorStop(1, 'rgba(130, 8, 28, 0.9)');
+  g.fillStyle = wall;
+  g.fillRect(0, 0, w, h);
+  g.fillStyle = 'rgba(0, 0, 0, 0.14)'; // scan lines
+  for (let y = 0; y < h; y += 13) g.fillRect(0, y, w, 5);
+  g.strokeStyle = '#ff8a96';
+  g.lineWidth = 12;
+  g.strokeRect(6, 6, w - 12, h - 12);
+
+  const margin = 76;
+  const font = (size) => { g.font = `800 ${size}px Outfit, Arial, sans-serif`; };
+  let size = 124;
+  font(size);
+  const widest = Math.max(...SIGN.map(s => g.measureText(s).width));
+  size = Math.floor(size * Math.min(1, (w - margin * 2) / widest));
+  font(size);
+  g.fillStyle = '#fff';
+  g.shadowColor = '#ffd9dd';
+  g.shadowBlur = 14;
+  SIGN.forEach((s, i) => g.fillText(s, margin, 190 + i * size * 1.1));
+  font(270);
+  g.textAlign = 'right';
+  g.fillText('D', w - margin, 1040);
+};
+
+export const createCampusHologram = (renderer, { reduceMotion = false, showcase = null } = {}) => {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 1, 6000);
 
@@ -152,6 +188,67 @@ export const createCampusHologram = (renderer, { reduceMotion = false } = {}) =>
   const [cx, cz] = map.chancellery;
   block({ p: [...ringPts(cx, cz, 58, 16, 1.55, 4.15), ...ringPts(cx, cz, 40, 16, 1.55, 4.15).reverse()], h: 18 }, CYAN, 0.7, false);
 
+  // Block D front, after the real building: red wall with the faculty name, slanted roof,
+  // louvres, porch and red column. u runs along the wall, v points out of it.
+  const towerD = map.ftkpm.find(b => b.id === 'V1T');
+  let sign = null;
+  {
+    const [, a, b] = towerD.p;
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const n = [(b[1] - a[1]) / len, -(b[0] - a[0]) / len];
+    const turn = Math.atan2(n[0], n[1]);
+    const along = [Math.cos(turn), -Math.sin(turn)];
+    const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    const at = (u, y, v) => [mid[0] + along[0] * u + n[0] * v, y, mid[1] + along[1] * u + n[1] * v];
+    const quad = (p, q, s, t, c, k) => { tri(p, q, s, c, k); tri(p, s, t, c, k); };
+    const box = (u0, u1, y0, y1, v0, v1, c, k, fill) => {
+      const p = (i, j, l) => at(i ? u1 : u0, j ? y1 : y0, l ? v1 : v0);
+      [0, 1].forEach(i => [0, 1].forEach(j => {
+        line(p(i, j, 0), p(i, j, 1), c, k);
+        line(p(i, 0, j), p(i, 1, j), c, k);
+        line(p(0, i, j), p(1, i, j), c, k);
+      }));
+      [0, 1].forEach(i => {
+        quad(p(i, 0, 0), p(i, 1, 0), p(i, 1, 1), p(i, 0, 1), c, fill);
+        quad(p(0, i, 0), p(1, i, 0), p(1, i, 1), p(0, i, 1), c, fill);
+      });
+    };
+    const W = 9.6, H = 12.2, u0 = 1.4 - W / 2, u1 = 1.4 + W / 2;
+    box(u0, u1, 0, H, 0, 1, RED, 1.8, 5);
+    quad(at(u0, 0, 0), at(u1, 0, 0), at(u1, H, 0), at(u0, H, 0), RED, 5); // still red from behind
+    box(-9.6, -8.8, 0, 13.8, 1.2, 2, RED, 1.8, 6);
+    box(-10.6, u0 + 0.7, 5.1, 5.9, 1, 7.5, CYAN, 1, 2);
+    for (let y = 10.2; y < 11.5; y += 0.3) line(at(-6.8, y, 0.2), at(u0 - 0.3, y, 0.2), CYAN, 0.8);
+    for (let y = 6.4; y < 8.7; y += 0.3) line(at(-6.2, y, 0.2), at(u0 - 0.3, y, 0.2), CYAN, 0.6);
+    const roof = [at(-9.2, 14, -9), at(8.2, 12.9, -9), at(8.2, 12.9, 3.2), at(-9.2, 14, 3.2)];
+    roof.forEach((p, i) => {
+      const q = roof[(i + 1) % 4], up = (o) => [o[0], o[1] + 0.45, o[2]];
+      line(p, q, CYAN, 1.2);
+      line(up(p), up(q), CYAN, 1.2);
+      line(p, up(p), CYAN, 1.2);
+    });
+    quad(...roof, CYAN, 2.5);
+
+    const canvas = document.createElement('canvas');
+    drawSign(canvas);
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    // Redraw once the site font has arrived
+    document.fonts?.load('800 100px Outfit').then(() => {
+      drawSign(canvas);
+      texture.needsUpdate = true;
+    }).catch(() => { /* keeps the fallback font */ });
+    sign = new THREE.Mesh(
+      new THREE.PlaneGeometry(W, H),
+      new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false })
+    );
+    sign.position.fromArray(at(1.4, H / 2, 1.02));
+    sign.rotation.y = turn;
+    sign.renderOrder = 1;
+    scene.add(sign);
+  }
+
   // Survey grid
   for (let i = -20; i <= 20; i++) {
     const v = i * 80;
@@ -183,7 +280,6 @@ export const createCampusHologram = (renderer, { reduceMotion = false } = {}) =>
   scene.add(trail);
 
   const tuah = new THREE.Group();
-  tuah.scale.setScalar(TUAH_SCALE);
   scene.add(tuah);
   const edgeMat = new THREE.LineBasicMaterial({ color: 0x7ffcff, transparent: true, depthWrite: false });
   let wheels = [];
@@ -194,7 +290,10 @@ export const createCampusHologram = (renderer, { reduceMotion = false } = {}) =>
     const hull = new THREE.MeshBasicMaterial({ color: 0x06282c, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
     hull.transparent = true;
     meshes.forEach(o => {
-      o.add(new THREE.LineSegments(new THREE.EdgesGeometry(o.geometry, 35), edgeMat));
+      const edges = new THREE.LineSegments(new THREE.EdgesGeometry(o.geometry, 35), edgeMat);
+      edges.renderOrder = 3; // TUAH drives in front of the sign
+      o.add(edges);
+      o.renderOrder = 2;
       o.material = hull;
     });
     wheels = ['FL', 'FR', 'RL', 'RR'].map(n => model.getObjectByName(`Wheel_${n}_spin`)).filter(Boolean);
@@ -206,6 +305,12 @@ export const createCampusHologram = (renderer, { reduceMotion = false } = {}) =>
   let fade = 0;
   let distance = 0;
   let first = true;
+  // Where on the route TUAH comes up to Block D
+  let atBlockD = 0;
+  for (let i = 0, best = Infinity; i < 400; i++) {
+    const d = route.getPointAt(i / 400).distanceTo(sign.position);
+    if (d < best) { best = d; atBlockD = i / 400 * routeLength; }
+  }
   const pos = new THREE.Vector3(), look = new THREE.Vector3(), p2 = new THREE.Vector3(), tangent = new THREE.Vector3();
   const smooth = (t) => t * t * (3 - 2 * t);
 
@@ -213,12 +318,17 @@ export const createCampusHologram = (renderer, { reduceMotion = false } = {}) =>
   const update = (scrollY, delta, time) => {
     const vh = window.innerHeight;
     const page = document.documentElement.scrollHeight - vh;
-    const target = THREE.MathUtils.clamp((scrollY - vh * 0.6) / Math.max(1, page - vh * 0.6), 0, 1);
+    // Hold on Block D until the open showcase space has scrolled halfway out
+    const start = showcase ? showcase.offsetTop + showcase.offsetHeight - vh * 0.75 : vh * 0.6;
+    const target = THREE.MathUtils.clamp((scrollY - start) / Math.max(1, page - start), 0, 1);
     fade = smooth(THREE.MathUtils.clamp((scrollY - vh * 0.35) / (vh * 0.6), 0, 1));
     if (first || reduceMotion) shown = target;
     else shown += (target - shown) * Math.min(1, delta * 3);
     first = false;
-    if (fade <= 0.001) return 0;
+    if (fade <= 0.001) {
+      distance = (atBlockD - 14 + routeLength) % routeLength; // ready to drive past
+      return 0;
+    }
 
     let i = 0;
     while (i < SHOTS.length - 2 && shown > SHOTS[i + 1].at) i++;
@@ -229,15 +339,19 @@ export const createCampusHologram = (renderer, { reduceMotion = false } = {}) =>
     // Portrait screens see a narrower slice, so step back
     const back = Math.max(1, Math.min(1.7, 1.25 / camera.aspect));
     pos.sub(look).multiplyScalar(back);
-    if (!reduceMotion) pos.applyAxisAngle(THREE.Object3D.DEFAULT_UP, Math.sin(time * 0.08) * 0.12);
+    if (!reduceMotion) pos.applyAxisAngle(THREE.Object3D.DEFAULT_UP, Math.sin(time * 0.12) * 0.12);
     camera.position.copy(pos).add(look);
     camera.lookAt(look);
 
-    if (!reduceMotion) distance = (distance + TUAH_SPEED * delta) % routeLength;
+    const wide = Math.min(1, shown / 0.1);
+    const scale = THREE.MathUtils.lerp(...TUAH_SCALE, wide);
+    tuah.scale.setScalar(scale);
+    if (!reduceMotion) distance = (distance + THREE.MathUtils.lerp(...TUAH_SPEED, wide) * delta) % routeLength;
     route.getPointAt(distance / routeLength, tuah.position);
     route.getTangentAt(distance / routeLength, tangent);
     tuah.rotation.y = -Math.atan2(tangent.z, tangent.x); // TUAH faces +X
-    wheels.forEach(w => { w.rotation.z = -distance / (WHEEL_RADIUS * TUAH_SCALE); });
+    const roll = reduceMotion ? 0 : THREE.MathUtils.lerp(...TUAH_SPEED, wide) * delta / (WHEEL_RADIUS * scale);
+    wheels.forEach(w => { w.rotation.z -= roll; });
 
     uniforms.uFade.value = fade;
     uniforms.uReveal.value = 190 + 1500 * smooth(Math.min(1, shown / 0.75));
@@ -245,6 +359,7 @@ export const createCampusHologram = (renderer, { reduceMotion = false } = {}) =>
     uniforms.uPulseRange.value = 220 + shown * 700;
     uniforms.uPulse.value = reduceMotion ? 0 : (time * 0.28 % 1) * uniforms.uPulseRange.value;
     trail.material.opacity = 0.4 * fade;
+    sign.material.opacity = fade;
     edgeMat.opacity = 0.85 * fade;
     if (tuah.userData.hull) tuah.userData.hull.opacity = fade;
     return fade;
