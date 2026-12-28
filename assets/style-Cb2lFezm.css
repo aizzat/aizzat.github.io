@@ -1156,3 +1156,9 @@ body.has-campus section:not(.hero) {
 body.has-campus section:not(.hero) :is(h3, p, li) {
   text-shadow: 0 0 6px #0a0a0a, 0 0 14px #0a0a0a;
 }
+
+.campus-showcase {
+  height: 100vh;
+  height: 100svh;
+  pointer-events: none;
+}
